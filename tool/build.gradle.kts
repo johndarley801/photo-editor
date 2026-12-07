@@ -56,12 +56,8 @@ kotlin {
 
 dependencies {
     implementation(project(":sdk:client"))
-    implementation("com.squareup.okhttp3:okhttp:4.12.0")
     // On the SDK allowed-dependency list; replaces android org.json so the same
     // JSON code runs on-device and in plain-JVM unit tests.
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
     testImplementation(libs.kotlin.test)
-    // This module deliberately applies no okhttp version pin: its test runtime
-    // classpath resolves the same okhttp the release APK bundles (5.x via the
-    // SDK's ktor-client-okhttp), which DriveUploadRuntimeTest exercises.
 }

@@ -40,17 +40,14 @@ import com.thelightphone.sdk.ui.lightClickable
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.io.File
 
 class SavedEditsViewModel(
     private val fileShare: LightFileShare,
-    private val filesDir: File,
 ) : LightViewModel<Unit>() {
     val files = kotlinx.coroutines.flow.MutableStateFlow<List<LightFileShare.LightFile>>(emptyList())
     val note = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
     val selected = kotlinx.coroutines.flow.MutableStateFlow<LightFileShare.LightFile?>(null)
     val status = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
-    private var sending = false
 
     override fun onScreenShow(screen: SimpleLightScreen<Unit>) {
         refresh()
@@ -85,43 +82,6 @@ class SavedEditsViewModel(
         refresh()
     }
 
-    fun sendSelectedToDrive() {
-        if (sending) return
-        val f = selected.value ?: return
-        if (!DriveUpload.isConfigured) {
-            status.value = "Google Drive upload isn't set up on this tool yet."
-            return
-        }
-        val tokenFile = File(filesDir, PairingViewModel.TOKEN_FILE)
-        if (!tokenFile.exists()) {
-            status.value = "Google Drive isn't connected yet. Send from the editor once to connect it."
-            return
-        }
-        sending = true
-        status.value = "Sending to Google Drive..."
-        viewModelScope.launch {
-            try {
-                val bytes = withContext(Dispatchers.IO) {
-                    fileShare.readStream("edits/${f.name}") { it.readBytes() }
-                } ?: throw java.io.IOException("file missing")
-                withContext(Dispatchers.IO) {
-                    val http = okhttp3.OkHttpClient()
-                    val access = DriveUpload.refreshAccessToken(http, tokenFile.readText().trim()).accessToken
-                    val folder = DriveUpload.findOrCreateFolder(http, access)
-                    DriveUpload.uploadJpeg(http, access, folder, f.name, bytes)
-                }
-                status.value = "Sent to Google Drive, in the '${DriveUpload.FOLDER_NAME}' folder."
-            } catch (e: Exception) {
-                if (e.message?.contains("invalid_grant") == true) {
-                    tokenFile.delete()
-                    status.value = "Google Drive connection expired. Send from the editor once to reconnect."
-                } else {
-                    status.value = "Couldn't send: " + (e.message ?: "unknown problem")
-                }
-            }
-            sending = false
-        }
-    }
 }
 
 class SavedEditsScreen(sealedActivity: SealedLightActivity) :
@@ -130,7 +90,7 @@ class SavedEditsScreen(sealedActivity: SealedLightActivity) :
     override val viewModelClass: Class<SavedEditsViewModel>
         get() = SavedEditsViewModel::class.java
 
-    override fun createViewModel() = SavedEditsViewModel(lightContext.fileShare, lightContext.filesDir)
+    override fun createViewModel() = SavedEditsViewModel(lightContext.fileShare)
 
     @Composable
     override fun Content() {
@@ -235,14 +195,13 @@ class SavedEditsScreen(sealedActivity: SealedLightActivity) :
                     modifier = Modifier.padding(horizontal = 1f.gridUnitsAsDp()),
                 )
             }
+            LightText(
+                text = "Get this file from Photo Editor in the Tool Manager on your computer.",
+                variant = LightTextVariant.Detail,
+                lighten = true,
+                modifier = Modifier.padding(horizontal = 1f.gridUnitsAsDp()),
+            )
             Row(modifier = Modifier.padding(1f.gridUnitsAsDp())) {
-                LightText(
-                    text = "SEND",
-                    variant = LightTextVariant.Copy,
-                    modifier = Modifier
-                        .lightClickable { viewModel.sendSelectedToDrive() }
-                        .padding(end = 2f.gridUnitsAsDp()),
-                )
                 LightText(
                     text = "DELETE",
                     variant = LightTextVariant.Copy,

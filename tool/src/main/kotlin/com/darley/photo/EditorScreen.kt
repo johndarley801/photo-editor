@@ -94,9 +94,6 @@ class EditorViewModel(
     private var cropFy = 0.5f
     private var savedKey: String? = null
     private var saving = false
-    private var sending = false
-    private var lastSavedJpeg: ByteArray? = null
-    private var lastSavedName: String? = null
     private val renderMutex = Mutex()
     private var restoredOnce = false
 
@@ -404,10 +401,8 @@ class EditorViewModel(
                 val name = "edits/edit_${System.currentTimeMillis()}.jpg"
                 withContext(Dispatchers.IO) { fileShare.writeStream(name) { it.write(jpeg) } }
                 savedKey = key
-                lastSavedJpeg = jpeg
-                lastSavedName = name
                 clearPersistedStateAfterSave()
-                status.value = "Saved a new copy. The original is untouched. Tap SEND to copy it to Google Drive, or get it from Photo Editor in the Tool Manager."
+                status.value = "Saved a new copy. The original is untouched. Get it from Photo Editor in the Tool Manager on your computer."
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Throwable) {
@@ -417,50 +412,6 @@ class EditorViewModel(
         }
     }
 
-    fun isPaired(): Boolean = File(filesDir, PairingViewModel.TOKEN_FILE).exists()
-
-    fun hasSavedCopy(): Boolean = lastSavedJpeg != null
-
-    fun sendToDrive() {
-        if (sending) return
-        val jpeg = lastSavedJpeg
-        val name = lastSavedName
-        if (jpeg == null || name == null) {
-            status.value = "Save first, then send."
-            return
-        }
-        if (!DriveUpload.isConfigured) {
-            status.value = "Google Drive upload isn't set up on this tool yet."
-            return
-        }
-        val tokenFile = File(filesDir, PairingViewModel.TOKEN_FILE)
-        if (!tokenFile.exists()) {
-            status.value = "Google Drive isn't connected yet."
-            return
-        }
-        sending = true
-        status.value = "Sending to Google Drive..."
-        viewModelScope.launch {
-            try {
-                val fileName = name.substringAfterLast('/')
-                withContext(Dispatchers.IO) {
-                    val http = okhttp3.OkHttpClient()
-                    val access = DriveUpload.refreshAccessToken(http, tokenFile.readText().trim()).accessToken
-                    val folder = DriveUpload.findOrCreateFolder(http, access)
-                    DriveUpload.uploadJpeg(http, access, folder, fileName, jpeg)
-                }
-                status.value = "Sent to Google Drive, in the '${DriveUpload.FOLDER_NAME}' folder."
-            } catch (e: Exception) {
-                if (e.message?.contains("invalid_grant") == true) {
-                    tokenFile.delete()
-                    status.value = "Google Drive connection expired. Tap SEND to reconnect."
-                } else {
-                    status.value = "Couldn't send: " + (e.message ?: "unknown problem")
-                }
-            }
-            sending = false
-        }
-    }
 }
 
 /** One labelled slider row, drawn in the Light theme: quiet label, thin track, small thumb. */
@@ -643,18 +594,6 @@ class EditorScreen(sealedActivity: SealedLightActivity, private val imageId: Lon
                         listOf(
                             LightBarButton.Text(text = "CROP", onClick = { viewModel.setCropOn(true) }),
                             LightBarButton.Text(text = "SAVE", onClick = { viewModel.save() }),
-                            LightBarButton.Text(
-                                text = "SEND",
-                                onClick = {
-                                    if (viewModel.isPaired() && viewModel.hasSavedCopy()) {
-                                        viewModel.sendToDrive()
-                                    } else if (viewModel.hasSavedCopy()) {
-                                        navigateTo(screenFactory = { sa -> PairingScreen(sa) })
-                                    } else {
-                                        viewModel.save()
-                                    }
-                                },
-                            ),
                         )
                     },
                 )
